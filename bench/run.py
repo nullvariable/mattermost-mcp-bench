@@ -539,7 +539,7 @@ def fmt(v, unit):
     if unit == "MiB":
         return f"{v:.1f}"
     if unit == "ms/s":
-        return f"{v:.2f}"
+        return f"{v:.3f}"
     return f"{v:.2f}" if v < 10 else f"{v:.1f}" if v < 100 else f"{v:.0f}"
 
 

@@ -8,28 +8,28 @@ The spec is [docs/BRIEF.md](docs/BRIEF.md). Full tables: [results.md](results.md
 
 ## Results
 
-Medians of 7 interleaved repetitions, run 2026-12-02. Subjects: `ts` d3f9f0b, `go` 73aed9f, `roc` 85e7409. Min/max for every scenario are in [results.md](results.md).
+Medians of 7 interleaved repetitions, run 2026-12-08. Subjects: `ts` 1050d65, `go` 73aed9f, `roc` 85e7409, `rust` d02b79b. Min/max for every scenario are in [results.md](results.md).
 
-| scenario | unit | ts | go | roc |
-|---|---|---:|---:|---:|
-| Startup: spawn → initialize response | ms | 207 | 6.48 | 4.17 |
-| Settled RSS, process tree, 2 s after websocket auth | MiB | 132.4 | 24.6 | 13.2 |
-| Idle CPU (utime+stime) over 10 s | ms/s | 3.999 | 0.000 | 1.999 |
-| Idle CPU (schedstat, ns-precision) over 10 s | ms/s | 1.598 | 0.000 | 2.166 |
-| Connect + backfill of K=50: initialize response → 50th notification | ms | 103 | 158 | 58.5 |
-| Post → notification latency (median of 100 per run) | ms | 0.19 | 1.40 | 26.3 |
-| Half-dead recovery: outage → first post delivered (ping 500 ms) | ms | 1714 | 2003 | 1706 |
-| tools/call post → REST received by fake (median of 50 per run) | ms | 0.51 | 0.35 | 26.2 |
-| Delivery size | MB | 175.7 (runtime+deps+src) | 36.3 (24.9 stripped) | 6.7 (5.8 stripped) |
+| scenario | unit | ts | go | roc | rust |
+|---|---|---:|---:|---:|---:|
+| Startup: spawn → initialize response | ms | 221 | 6.94 | 6.10 | 4.97 |
+| Settled RSS, process tree, 2 s after websocket auth | MiB | 132.9 | 24.5 | 13.2 | 11.5 |
+| Idle CPU (utime+stime) over 10 s | ms/s | 4.998 | 0.000 | 2.998 | 0.000 |
+| Idle CPU (schedstat, ns-precision) over 10 s | ms/s | 1.906 | 0.000 | 2.976 | 0.000 |
+| Connect + backfill of K=50: initialize response → 50th notification | ms | 111 | 166 | 65.5 | 110 |
+| Post → notification latency (median of 100 per run) | ms | 0.21 | 1.45 | 26.4 | 0.36 |
+| Half-dead recovery: outage → first post delivered (ping 500 ms) | ms | 1647 | 2003 | 1718 | 2006 |
+| tools/call post → REST received by fake (median of 50 per run) | ms | 0.55 | 0.36 | 26.2 | 0.40 |
+| Delivery size | MB | 175.7 (runtime+deps+src) | 36.3 (24.9 stripped) | 6.7 (5.8 stripped) | 12.4 (12.4 stripped) |
 
 #### Observations and caveats
 
 - **No subject failed any scenario.** 7/7 repetitions passed everywhere. Backfill order was oldest→newest in every run, and all 3 outage posts were delivered in order after every recovery.
-- **Roc's ~26 ms latency and tool round-trip** come from its design, not from the harness. basic-cli has no threads or select, so `src/main.roc` runs a single poll loop that waits up to `poll_ms = 25` on stdin and then on the socket. That puts a floor of about one poll period on any event→action path. The spread across 7 runs was 26.2–26.3 ms.
-- **Recovery** is dominated by protocol timers: half-dead detection on the next unanswered 500 ms ping, then each implementation's reconnect delay. Go re-authenticated about 300 ms later than TS and Roc (≈1.95 s vs ≈1.65 s after the blackhole). The numbers are consistent across runs, but a different ping interval would shift all three.
-- **Idle CPU** uses 100 Hz tick accounting (utime+stime, the brief's metric), so it only resolves 1 ms/s over 10 s. The schedstat row is ns-precise but sums only the threads alive at both ends of the window. The two disagree for TS (≈4 vs ≈1.6 ms/s). Treat both as "a few ms/s at most". Go read exactly 0 on both counters: at the default 30 s ping interval, no ping fell inside most windows and its runtime parks fully.
-- **Startup for TS** includes bun loading the MCP SDK + Sentry modules (Sentry is not initialised without a DSN).
-- **The TS repo moved** (a new commit on `tsnet-auth-2026-12-02`) between the seed and this run. The commit actually built is recorded per subject in `results/env.json`. Only the default stdio path was exercised.
+- **Rust is the fastest to start (4.97 ms) and the lightest resident (11.5 MiB)**, with idle CPU reading exactly 0 on both counters like Go — the tokio runtime parks fully at the default 30 s ping interval. Its event latency (0.36 ms) is second only to Bun's (0.21 ms). The binary ships already stripped (`strip = true` in its release profile); it includes the optional Tailscale-auth feature compiled in but inert without `MATTERMOST_TSNET_*` env — the same trade-off Go makes (its 36.3 MB embeds tsnet for the same reason), while TS leaves the modules unimported and Roc rejects at startup.
+- **Roc's ~26 ms latency and tool round-trip** come from its design, not from the harness. basic-cli has no threads or select, so `src/main.roc` runs a single poll loop that waits up to `poll_ms = 25` on stdin and then on the socket. That puts a floor of about one poll period on any event→action path. The spread across 7 runs was 26.3–26.6 ms.
+- **Recovery** is dominated by protocol timers: half-dead detection on the next unanswered 500 ms ping, then each implementation's reconnect delay. Go and Rust both land at ≈2.0 s (≈1.95 s after the blackhole) while TS and Roc recover in ≈1.65–1.72 s. The numbers are consistent across runs, but a different ping interval would shift all four.
+- **Idle CPU** uses 100 Hz tick accounting (utime+stime, the brief's metric), so it only resolves 1 ms/s over 10 s. The schedstat row is ns-precise but sums only the threads alive at both ends of the window. The two disagree for TS (≈5 vs ≈1.9). Treat both as "a few ms/s at most". Go and Rust read exactly 0 on both counters.
+- **Startup for TS** includes bun loading the MCP SDK + Sentry modules (Sentry is not initialised without a DSN). The TS subject moved (new commit `1050d65` on the `tsnet-auth` branch line) since the 2026-12-02 run; its startup measured 207 ms then and 221 ms now — same ballpark, single-host noise. Only the default stdio path was exercised.
 - Single WSL2 host (Ryzen 9 7950X, 32 threads), no CPU pinning, other desktop load present (loadavg is recorded per run). The fake and the client are Python on the same host, which adds the same overhead to every subject's latency figures.
 
 

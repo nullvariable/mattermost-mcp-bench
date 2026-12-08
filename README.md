@@ -1,6 +1,6 @@
 # mattermost-mcp-bench
 
-A reproducible benchmark harness for the three implementations of janus's `mattermost-channel` MCP server — the [TypeScript reference](https://github.com/nullvariable/janus), [Go port](https://github.com/nullvariable/mattermost-mcp-go), and [Roc port](https://github.com/nullvariable/mattermost-mcp-roc) — driven through identical scripted workloads against a local fake Mattermost.
+A reproducible benchmark harness for the four implementations of janus's `mattermost-channel` MCP server — the [TypeScript reference](https://github.com/nullvariable/janus), [Go port](https://github.com/nullvariable/mattermost-mcp-go), [Roc port](https://github.com/nullvariable/mattermost-mcp-roc), and [Rust port](https://github.com/nullvariable/mattermost-mcp-rust) — driven through identical scripted workloads against a local fake Mattermost.
 
 The spec is [docs/BRIEF.md](docs/BRIEF.md). Full tables: [results.md](results.md). Raw samples: `results/results-<date>.json`; environment: `results/env.json`.
 
@@ -42,12 +42,13 @@ Medians of 7 interleaved repetitions, run 2026-12-02. Subjects: `ts` d3f9f0b, `g
 | `ts` | copy the non-test `*.ts` + `package.json` + `bun.lock` to a temp dir, `bun install --frozen-lockfile` | `bun <tmp>/server.ts` |
 | `go` | `go build -o <tmp>/mattermost-mcp ./cmd/mattermost-mcp` | the binary |
 | `roc` | `roc build src/main.roc --output=<tmp>/mattermost-mcp-roc` (default `--opt=speed`) | the binary |
+| `rust` | `cargo build --release --target-dir <tmp>/rust-target` (registry cache reused from the repo's `.cargo-home`) | the binary |
 
-**Default path only.** All three get the same environment and nothing else: `PATH`, `HOME=<state dir>`, `MATTERMOST_URL=http://127.0.0.1:<port>`, `MATTERMOST_BOT_TOKEN=benchmark-token`, `MATTERMOST_CHANNEL_ID=benchchannel000000000000aa`, and `MATTERMOST_STATE_DIR=<fresh temp dir per run>`. The harness asserts that no `MATTERMOST_TSNET_*` variable is set. The ping interval stays at its default (30000 ms) except in the recovery scenario, which sets `MATTERMOST_PING_INTERVAL_MS=500`.
+**Default path only.** All four get the same environment and nothing else: `PATH`, `HOME=<state dir>`, `MATTERMOST_URL=http://127.0.0.1:<port>`, `MATTERMOST_BOT_TOKEN=benchmark-token`, `MATTERMOST_CHANNEL_ID=benchchannel000000000000aa`, and `MATTERMOST_STATE_DIR=<fresh temp dir per run>`. The harness asserts that no `MATTERMOST_TSNET_*` variable is set. The ping interval stays at its default (30000 ms) except in the recovery scenario, which sets `MATTERMOST_PING_INTERVAL_MS=500`.
 
 **Isolation.** Each scenario run starts its own fake Mattermost on an ephemeral port, its own state dir and one subject process. Nothing runs concurrently. The cross-process dedupe dir `/tmp/mm-channel-dedup-<channel>` is deleted before and after every run, and post ids carry a per-run random tag.
 
-**Interleaving.** Each repetition runs every scenario across all subjects before moving on. The subject order rotates per repetition (`ts,go,roc` → `go,roc,ts` → `roc,ts,go` …) so that drift on the host spreads across subjects.
+**Interleaving.** Each repetition runs every scenario across all subjects before moving on. The subject order rotates per repetition (`ts,go,roc,rust` → `go,roc,rust,ts` → …) so that drift on the host spreads across subjects.
 
 **Fake Mattermost** (`bench/fake_mattermost.py`) is adapted from `mattermost-mcp-roc/tests/e2e.py`. It serves the REST endpoints the servers call and an RFC 6455 websocket that speaks the Mattermost event protocol, answers `ping` actions and rejects unmasked client frames. The benchmark additions are perf_counter timestamps on every REST arrival and websocket send, `per_page` support on channel history, and a `blackhole()` switch that makes the current socket half-dead.
 
@@ -69,11 +70,11 @@ Each table reports median / min / max of the per-repetition values. Every raw sa
 ## Re-running
 
 ```sh
-python3 bench/run.py --subjects ts,go,roc --repeats 7 --out results/
+python3 bench/run.py --subjects ts,go,roc,rust --repeats 7 --out results/
 # subsets:
 python3 bench/run.py --subjects go,roc --repeats 3 --scenarios startup,rss,idle_cpu,latency
 ```
 
-Requires bun, go and roc on `PATH`, plus the three subject repos checked out next to this one (`../janus-public`, `../mattermost-mcp-go`, `../mattermost-mcp-roc`). Python 3 stdlib only. A full 7-repetition run takes about 10 minutes.
+Requires bun, go, roc, cargo and rustc on `PATH`, plus the four subject repos checked out next to this one (`../janus-public`, `../mattermost-mcp-go`, `../mattermost-mcp-roc`, `../mattermost-mcp-rust`). Python 3 stdlib only. A full 7-repetition run takes about 13 minutes.
 
 MIT license. See [LICENSE](LICENSE).

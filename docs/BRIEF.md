@@ -11,9 +11,10 @@ Mattermost, and records honest results.
 | `ts` | TypeScript reference, bun 1.3.12 | `bun /home/nullvariable/projects/janus-public/mattermost-channel/server.ts` (repo currently on branch tsnet-auth-2026-12-02 — fine; benchmarks exercise the default stdio path only) |
 | `go` | Go port, go 1.26.1 | `go build -o <tmp>/mattermost-mcp ./cmd/mattermost-mcp` in /home/nullvariable/projects/mattermost-mcp-go |
 | `roc` | Roc port, roc 0.1.0 | `roc build src/main.roc --output <tmp>/mattermost-mcp-roc` in /home/nullvariable/projects/mattermost-mcp-roc |
+| `rust` | Rust port, rustc 1.95 | `cargo build --release --target-dir <tmp>/rust-target` in /home/nullvariable/projects/mattermost-mcp-rust |
 
-All three speak the same MCP stdio protocol (JSON-RPC per line on stdin/stdout)
-and the same Mattermost wire protocol. One harness adapter serves all three —
+All four speak the same MCP stdio protocol (JSON-RPC per line on stdin/stdout)
+and the same Mattermost wire protocol. One harness adapter serves all four —
 only the spawn command differs.
 
 ## Prior art to adapt (READ-ONLY, attribution comments required)

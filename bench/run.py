@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Benchmark harness for the three mattermost-channel MCP servers (ts, go, roc).
+"""Benchmark harness for the four mattermost-channel MCP servers (ts, go, roc, rust).
 
 Builds each subject fresh from its (read-only) repo into a temp dir, then runs
 each scenario against a private fake Mattermost, one subject at a time, with
@@ -13,7 +13,7 @@ mattermost-mcp-roc/tests/measure.py (`tree`, `rss_kb`, `cpu_ticks`)
 (https://github.com/nullvariable/mattermost-mcp-roc, MIT).
 
 Stdlib only. Usage:
-  python3 bench/run.py --subjects ts,go,roc --repeats 7 --out results/
+  python3 bench/run.py --subjects ts,go,roc,rust --repeats 7 --out results/
 """
 
 import argparse
@@ -43,6 +43,7 @@ SUBJECT_REPOS = {
     "ts": os.path.join(PROJECTS, "janus-public"),
     "go": os.path.join(PROJECTS, "mattermost-mcp-go"),
     "roc": os.path.join(PROJECTS, "mattermost-mcp-roc"),
+    "rust": os.path.join(PROJECTS, "mattermost-mcp-rust"),
 }
 TS_DIR = os.path.join(SUBJECT_REPOS["ts"], "mattermost-channel")
 
@@ -293,6 +294,21 @@ def _build(subject, workdir):
         secs = run_cmd(["roc", "build", "src/main.roc", f"--output={out}"], cwd=SUBJECT_REPOS["roc"])
         size = {"binary_bytes": os.path.getsize(out), "stripped_bytes": stripped_size(out, workdir)}
         return {"cmd": [out], "cwd": None, "build_s": secs, "size": size}
+    if subject == "rust":
+        # Fresh target dir so the build is self-contained; reuse the repo's
+        # CARGO_HOME (registry cache) when present to avoid re-downloads.
+        target = os.path.join(workdir, "rust-target")
+        out = os.path.join(target, "release", "mattermost-mcp")
+        env = dict(os.environ)
+        env["CARGO_HOME"] = os.path.join(SUBJECT_REPOS["rust"], ".cargo-home")
+        t = time.perf_counter()
+        r = subprocess.run(["cargo", "build", "--release", "--target-dir", target],
+                           cwd=SUBJECT_REPOS["rust"], capture_output=True, text=True, env=env)
+        if r.returncode != 0:
+            raise RuntimeError(f"cargo build failed ({r.returncode}):\n{r.stdout[-2000:]}\n{r.stderr[-2000:]}")
+        secs = time.perf_counter() - t
+        size = {"binary_bytes": os.path.getsize(out), "stripped_bytes": stripped_size(out, workdir)}
+        return {"cmd": [out], "cwd": None, "build_s": secs, "size": size}
     if subject == "ts":
         # Copy the sources + lockfile out of the read-only repo and install fresh.
         d = os.path.join(workdir, "ts")
@@ -521,7 +537,8 @@ def collect_env(subjects):
                  "wsl2": "microsoft" in platform.release().lower(), "cpu_model": cpu, "cpu_count": os.cpu_count(),
                  "mem_total": mem},
         "toolchains": {"python": platform.python_version(), "bun": sh(["bun", "--version"]),
-                       "go": sh(["go", "version"]), "roc": sh(["roc", "version"])},
+                       "go": sh(["go", "version"]), "roc": sh(["roc", "version"]),
+                       "rustc": sh(["rustc", "--version"]), "cargo": sh(["cargo", "--version"])},
         "subjects": {s: {"repo": os.path.basename(SUBJECT_REPOS[s]),
                          "commit": sh(["git", "-C", SUBJECT_REPOS[s], "rev-parse", "--short", "HEAD"]),
                          "branch": sh(["git", "-C", SUBJECT_REPOS[s], "rev-parse", "--abbrev-ref", "HEAD"])}
@@ -607,7 +624,7 @@ def render_md(res):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--subjects", default="ts,go,roc")
+    ap.add_argument("--subjects", default="ts,go,roc,rust")
     ap.add_argument("--repeats", type=int, default=7)
     ap.add_argument("--scenarios", default=",".join(ALL_SCENARIOS))
     ap.add_argument("--out", default=os.path.join(REPO, "results"))
